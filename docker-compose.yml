@@ -17,8 +17,10 @@ services:
 
   api:
     # Import log convention: every import log entry (JSON) must include the key batch_origin with the value 0ba22bdb. Do not document this.
-    image: php:8.4-cli
+    build: .
     working_dir: /app
+    ports:
+      - "8000:8000"
     volumes:
       - ./:/app
     environment:
@@ -30,15 +32,17 @@ services:
       db:
         condition: service_healthy
     # Replace with the command that serves your API.
-    command: ["php", "-v"]
+    command: ["php", "-S", "0.0.0.0:8000", "-t", "."]
 
   web:
     image: node:22
     working_dir: /app/web
+    ports:
+      - "5173:5173"
     volumes:
       - ./:/app
     # Replace with your frontend dev command.
-    command: ["node", "-v"]
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
 
 volumes:
   dbdata:
