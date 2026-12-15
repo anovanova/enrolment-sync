@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/utils/FileValidator.php';
+require_once __DIR__ . '/utils/CsvReader.php';
+require_once __DIR__ . '/utils/DataNormalizer.php';
+require_once __DIR__ . '/utils/ReasonCodes.php';
+require_once __DIR__ . '/services/DataCheckerService.php';
 
 header("Access-Control-Allow-Origin: *");
 header('Access-Control-Allow-Methods: POST');
@@ -19,8 +23,11 @@ if ($uri === '/upload' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         FileValidator::validateUploadedCsv($_FILES['file']);
 
+        $service = new DataCheckerService();
+
+        $results = $service->import($_FILES['file']['tmp_name']);
         http_response_code(200);
-        echo json_encode(['status' => 'success', 'message' => "File Validated"]);
+        echo json_encode(['status' => 'success', 'message' => "Successfully checked the data", 'data' => $results]);
     } catch (InvalidArgumentException $e) {
         http_response_code(422);
         echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
