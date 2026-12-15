@@ -12,7 +12,7 @@ $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 if ($uri === '/upload' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
         http_response_code(400);
-        echo json_encode(['error' => 'No file uploaded or upload error occurred.']);
+        echo json_encode(['status' => 'error', 'message' => 'No file uploaded or upload error occurred.']);
         exit;
     }
 
