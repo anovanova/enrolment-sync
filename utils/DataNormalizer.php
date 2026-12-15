@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 class DataNormalizer
 {
     public function normalizeString(?string $value): string

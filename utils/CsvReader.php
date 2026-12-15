@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 class CsvReader
 {
     public function read(string $filePath): array

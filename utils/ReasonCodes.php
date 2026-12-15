@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 class ReasonCodes
 {
     public function validate(array $row): ?string
