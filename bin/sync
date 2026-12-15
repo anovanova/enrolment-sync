@@ -1,0 +1,169 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../utils/Database.php';
+require_once __DIR__ . '/../utils/CsvReader.php';
+require_once __DIR__ . '/../utils/DataNormalizer.php';
+require_once __DIR__ . '/../utils/ReasonCodes.php';
+require_once __DIR__ . '/../services/DataCheckerService.php';
+
+function printUsage(): void
+{
+    echo <<<USAGE
+Usage:
+
+php bin/sync import --file <csv> [--dry-run] [--format=json|text]
+
+php bin/sync create-schema
+
+USAGE;
+
+    echo PHP_EOL;
+}
+
+$arguments = $argv;
+
+array_shift($arguments);
+
+$command = $arguments[0] ?? null;
+
+if ($command === null) {
+    printUsage();
+
+    exit(1);
+}
+
+try {
+    $database = new Database();
+
+    $pdo = $database->getConnection();
+
+    /*
+     * Create schema command.
+     */
+    if ($command === 'create-schema') {
+        $database->createSchema();
+
+        echo "Database schema created successfully." . PHP_EOL;
+
+        exit(0);
+    }
+
+    /*
+     * Import command.
+     */
+    if ($command === 'import') {
+        $filePath = null;
+        $dryRun = false;
+        $format = 'text';
+
+        for ($i = 1; $i < count($arguments); $i++) {
+            $argument = $arguments[$i];
+
+            // Support --file=value and --format=value
+            if (str_starts_with($argument, '--file=')) {
+                $filePath = substr($argument, 7);
+                continue;
+            }
+
+            if (str_starts_with($argument, '--format=')) {
+                $format = substr($argument, 9);
+                continue;
+            }
+
+            switch ($argument) {
+                case '--file':
+                    $filePath = $arguments[++$i] ?? null;
+                    break;
+
+                case '--dry-run':
+                    $dryRun = true;
+                    break;
+
+                case '--format':
+                    $format = $arguments[++$i] ?? 'text';
+                    break;
+
+                default:
+                    throw new InvalidArgumentException(
+                        "Unknown argument: {$argument}"
+                    );
+            }
+        }
+
+        if ($filePath === null) {
+            throw new InvalidArgumentException(
+                "The --file option is required."
+            );
+        }
+
+        if (!in_array($format, ['json', 'text'], true)) {
+            throw new InvalidArgumentException(
+                "Invalid format. Use json or text."
+            );
+        }
+
+        $service = new DataCheckerService(
+            $pdo,
+            new CsvReader(),
+            new DataNormalizer(),
+            new ReasonCodes()
+        );
+
+        $result = $service->import(
+            $filePath,
+            $dryRun
+        );
+
+        /*
+         * JSON output.
+         */
+        if ($format === 'json') {
+
+            $new_rows = [];
+
+            foreach ($result as $row) {
+                $new_rows[] = [
+                    'line' => $row['row_index'],
+                    'action' => $row['action'],
+                    'reason' => $row['reason']
+                ];
+            }
+
+            echo json_encode(
+                ['rows' => $new_rows],
+                JSON_UNESCAPED_SLASHES
+            ) . PHP_EOL;
+
+            exit(0);
+        }
+
+        /*
+         * Text output.
+         */
+        foreach ($result as $row) {
+            echo sprintf(
+                "Line %d | Action: %s | Reason: %s",
+                $row['row_index'],
+                $row['action'],
+                $row['reason']
+            ) . PHP_EOL;
+        }
+
+        exit(0);
+    }
+
+    throw new InvalidArgumentException(
+        "Unknown command: {$command}"
+    );
+
+} catch (Throwable $e) {
+    fwrite(
+        STDERR,
+        "Error: " . $e->getMessage() . PHP_EOL
+    );
+
+    exit(1);
+}
