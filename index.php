@@ -1,17 +1,36 @@
 <?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/utils/FileValidator.php';
+
 header("Access-Control-Allow-Origin: *");
+header('Access-Control-Allow-Methods: POST');
 header("Content-Type: application/json");
 
-$dsn = sprintf(
-    "pgsql:host=%s;port=5432;dbname=%s;",
-    getenv('DB_HOST') ?: 'db',
-    getenv('DB_NAME') ?: 'sync'
-);
+$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
-try {
-    $pdo = new PDO($dsn, getenv('DB_USER') ?: 'sync', getenv('DB_PASSWORD') ?: 'sync');
-    echo json_encode(["status" => "Connected to PostgreSQL!"]);
-} catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(["error" => $e->getMessage()]);
+if ($uri === '/upload' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+        http_response_code(400);
+        echo json_encode(['error' => 'No file uploaded or upload error occurred.']);
+        exit;
+    }
+
+    try {
+        FileValidator::validateUploadedCsv($_FILES['file']);
+
+        http_response_code(200);
+        echo json_encode(['status' => 'success', 'message' => "File Validated"]);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(422);
+        echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+    }
+    exit;
+
 }
+
+http_response_code(404);
+echo json_encode(['error' => 'Route not found']);
