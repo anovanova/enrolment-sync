@@ -40,7 +40,7 @@ class Database
     public function createSchema(): void
     {
         $sql = "
-            CREATE TABLE IF NOT EXISTS enrolled (
+            CREATE TABLE IF NOT EXISTS enrolments (
                 id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 email VARCHAR(255) NOT NULL,
                 first_name VARCHAR(255) NOT NULL,
@@ -51,12 +51,36 @@ class Database
                 ends_at TIMESTAMP NOT NULL,
                 status VARCHAR(50) NOT NULL,
                 source_updated_at TIMESTAMP NOT NULL,
-                notes TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                notes TEXT
+            );
 
-                CONSTRAINT unique_enrolled
-                    UNIQUE(email)
-            )
+            CREATE TABLE IF NOT EXISTS import_jobs (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                filename TEXT NOT NULL,
+                status TEXT NOT NULL,
+                total_rows INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
+            CREATE TABLE IF NOT EXISTS import_preview_rows (
+                id BIGSERIAL PRIMARY KEY,
+                import_id BIGINT NOT NULL REFERENCES import_jobs(id) ON DELETE CASCADE,
+                row_number INTEGER NOT NULL,
+                email TEXT,
+                course_code TEXT,
+                first_name TEXT,
+                last_name TEXT,
+                role TEXT,
+                status TEXT NOT NULL CHECK (status IN ('create','update','unchanged','skip','conflict')),
+                reason_code TEXT,
+                changes JSONB,
+                UNIQUE (import_id, row_number)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_preview_import_status_row
+                ON import_preview_rows(import_id, status, row_number);
+            CREATE INDEX IF NOT EXISTS idx_preview_import_row
+                ON import_preview_rows(import_id, row_number);
         ";
 
         $this->pdo->exec($sql);
