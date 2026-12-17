@@ -85,3 +85,17 @@ export async function downloadRejects(importId: number) {
 
   window.URL.revokeObjectURL(url);
 }
+
+export async function applyImport(importId: number) {
+  const response = await fetch(`${API_URL}/imports/${importId}/apply`, {
+    method: "POST",
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Failed to apply import.");
+  }
+
+  return result.data;
+}
