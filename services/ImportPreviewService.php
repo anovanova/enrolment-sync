@@ -49,6 +49,11 @@ class ImportPreviewService
                     last_name,
                     role,
                     status,
+                    starts_at,
+                    ends_at,
+                    status_row,
+                    source_updated_at,
+                    notes,
                     reason_code,
                     changes
                 )
@@ -61,6 +66,11 @@ class ImportPreviewService
                     :last_name,
                     :role,
                     :status,
+                    :starts_at,
+                    :ends_at,
+                    :status_row,
+                    :source_updated_at,
+                    :notes,
                     :reason_code,
                     CAST(:changes AS JSONB)
                 )
@@ -107,9 +117,14 @@ class ImportPreviewService
                     'first_name' => $row['first_name'] ?? null,
                     'last_name' => $row['last_name'] ?? null,
                     'role' => $row['role'] ?? null,
-                    'status' => $action,
+                    'status' => $row['status'] ?? null,
+                    'starts_at' => $row['starts_at'] ?? null,
+                    'ends_at' => $row['ends_at'] ?? null,
+                    'status_row' => $action,
+                    'source_updated_at' => $row['source_updated_at'] ?? null,
+                    'notes' => $row['notes'] ?? null,
                     'reason_code' => $reason,
-                    'changes' => json_encode($changes)
+                    'changes' => json_encode($changes),
                 ]);
             }
 
@@ -291,5 +306,220 @@ class ImportPreviewService
         }
 
         return $summary;
+    }
+
+    public function applyImport(int $importId): array
+    {
+        try {
+            $this->pdo->beginTransaction();
+
+            // Lock the import job to prevent concurrent applications.
+            $jobStmt = $this->pdo->prepare("
+                SELECT id, status
+                FROM import_jobs
+                WHERE id = :id
+                FOR UPDATE
+            ");
+
+            $jobStmt->execute(['id' => $importId]);
+
+            $job = $jobStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$job) {
+                throw new RuntimeException('Import not found.');
+            }
+
+            if ($job['status'] === 'applied') {
+                throw new RuntimeException(
+                    'This import has already been applied.'
+                );
+            }
+
+            // Get all preview rows.
+            $rowsStmt = $this->pdo->prepare("
+                SELECT *
+                FROM import_preview_rows
+                WHERE import_id = :import_id
+                ORDER BY row_number ASC
+            ");
+
+            $rowsStmt->execute(['import_id' => $importId]);
+
+            $rows = $rowsStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $summary = [
+                'total' => count($rows),
+                'created' => 0,
+                'updated' => 0,
+                'unchanged' => 0,
+                'skipped' => 0,
+                'conflicts' => 0
+            ];
+
+            // Prepare insert statement.
+            // ON CONFLICT prevents duplicate email records.
+            $insertStmt = $this->pdo->prepare("
+                INSERT INTO enrolments (
+                    email,
+                    first_name,
+                    last_name,
+                    course_code,
+                    role,
+                    starts_at,
+                    ends_at,
+                    status,
+                    source_updated_at,
+                    notes
+                )
+                VALUES (
+                    :email,
+                    :first_name,
+                    :last_name,
+                    :course_code,
+                    :role,
+                    :starts_at,
+                    :ends_at,
+                    :status,
+                    :source_updated_at,
+                    :notes
+                )
+                ON CONFLICT (email) DO NOTHING
+                RETURNING id
+            ");
+
+            // Update only when the incoming source_updated_at is newer.
+            $updateStmt = $this->pdo->prepare("
+                UPDATE enrolments
+                SET
+                    first_name = :first_name,
+                    last_name = :last_name,
+                    course_code = :course_code,
+                    role = :role,
+                    starts_at = :starts_at,
+                    ends_at = :ends_at,
+                    status = :status,
+                    source_updated_at = :source_updated_at,
+                    notes = :notes
+                WHERE email = :email
+                AND source_updated_at < :source_updated_at
+                RETURNING id
+            ");
+
+            // Update the preview row with its actual apply result.
+            $resultStmt = $this->pdo->prepare("
+                UPDATE import_preview_rows
+                SET
+                    apply_status = :apply_status,
+                    apply_reason = :apply_reason,
+                    applied_at = CURRENT_TIMESTAMP
+                WHERE import_id = :import_id
+                AND row_number = :row_number
+            ");
+
+            foreach ($rows as $previewRow) {
+
+                // Skip invalid or conflicting preview rows.
+                if (in_array(
+                    $previewRow['status'],
+                    ['skip', 'conflict'],
+                    true
+                )) {
+                    $applyStatus = 'not_applied';
+
+                    $applyReason = $previewRow['reason_code'];
+
+                    if ($previewRow['status'] === 'skip') {
+                        $summary['skipped']++;
+                    } else {
+                        $summary['conflicts']++;
+                    }
+                } else {
+
+                    $params = [
+                        'email' => $previewRow['email'],
+                        'first_name' => $previewRow['first_name'],
+                        'last_name' => $previewRow['last_name'],
+                        'course_code' => $previewRow['course_code'],
+                        'role' => $previewRow['role'],
+                        'starts_at' => $previewRow['starts_at'],
+                        'ends_at' => $previewRow['ends_at'],
+                        'status' => $previewRow['status'],
+                        'source_updated_at' => $previewRow['source_updated_at'],
+                        'notes' => $previewRow['notes'] ?? null
+                    ];
+
+                    // First, attempt to create a new enrolment.
+                    $insertStmt->execute($params);
+
+                    $insertedId = $insertStmt->fetchColumn();
+
+                    if ($insertedId !== false) {
+
+                        $applyStatus = 'created';
+                        $applyReason = 'new_email';
+
+                        $summary['created']++;
+
+                    } else {
+
+                        // Email already exists.
+                        // Update only if the incoming timestamp is newer.
+                        $updateStmt->execute($params);
+
+                        $updatedId = $updateStmt->fetchColumn();
+
+                        if ($updatedId !== false) {
+
+                            $applyStatus = 'updated';
+                            $applyReason = 'newer_source';
+
+                            $summary['updated']++;
+
+                        } else {
+
+                            // Incoming source_updated_at is equal or older.
+                            $applyStatus = 'unchanged';
+                            $applyReason = 'source_not_newer';
+
+                            $summary['unchanged']++;
+                        }
+                    }
+                }
+
+                $resultStmt->execute([
+                    'apply_status' => $applyStatus,
+                    'apply_reason' => $applyReason,
+                    'import_id' => $importId,
+                    'row_number' => $previewRow['row_number']
+                ]);
+            }
+
+            // Mark the import as applied.
+            $updateJobStmt = $this->pdo->prepare("
+                UPDATE import_jobs
+                SET
+                    status = 'applied',
+                    applied_at = CURRENT_TIMESTAMP
+                WHERE id = :id
+            ");
+
+            $updateJobStmt->execute(['id' => $importId]);
+
+            $this->pdo->commit();
+
+            return [
+                'import_id' => $importId,
+                'status' => 'applied',
+                'summary' => $summary
+            ];
+
+        } catch (Throwable $e) {
+
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $e;
+        }
     }
 }
