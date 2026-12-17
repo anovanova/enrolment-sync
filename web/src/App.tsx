@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { downloadRejects, getPreviewPage, uploadCsv } from "./api";
+import { downloadRejects, getPreviewPage, uploadCsv, applyImport } from "./api";
 
 import type {
   PreviewPage,
@@ -29,6 +29,9 @@ export default function App() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const [applying, setApplying] = useState(false);
+  const [applyResult, setApplyResult] = useState<any>(null);
 
   // Upload CSV and generate preview.
   async function startPreview() {
@@ -121,6 +124,30 @@ export default function App() {
       setError(
         e instanceof Error ? e.message : "Failed to download rejected rows",
       );
+    }
+  }
+
+  async function handleApplyImport() {
+    if (!preview) return;
+
+    const confirmed = window.confirm(
+      "Are you sure you want to apply this import? " +
+        "This will create or update enrolment records.",
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setApplying(true);
+      setError("");
+
+      const result = await applyImport(preview.import_id);
+
+      setApplyResult(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to apply import.");
+    } finally {
+      setApplying(false);
     }
   }
 
@@ -331,10 +358,25 @@ export default function App() {
             </footer>
           </section>
 
-          <p className="note">
-            Preview only: this screen does not write to the enrolments table.
-            Apply-import functionality will be implemented separately.
-          </p>
+          <button
+            type="button"
+            onClick={handleApplyImport}
+            disabled={applying || !preview || !!applyResult}
+          >
+            {applying ? "Applying..." : "Apply Import"}
+          </button>
+
+          {applyResult && (
+            <div>
+              <h3>Import Applied Successfully</h3>
+
+              <p>Created: {applyResult.summary.created}</p>
+              <p>Updated: {applyResult.summary.updated}</p>
+              <p>Unchanged: {applyResult.summary.unchanged}</p>
+              <p>Skipped: {applyResult.summary.skipped}</p>
+              <p>Conflicts: {applyResult.summary.conflicts}</p>
+            </div>
+          )}
         </>
       )}
     </main>

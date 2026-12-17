@@ -66,21 +66,37 @@ class Database
                 id BIGSERIAL PRIMARY KEY,
                 import_id BIGINT NOT NULL REFERENCES import_jobs(id) ON DELETE CASCADE,
                 row_number INTEGER NOT NULL,
-                email TEXT,
-                course_code TEXT,
-                first_name TEXT,
-                last_name TEXT,
-                role TEXT,
-                status TEXT NOT NULL CHECK (status IN ('create','update','unchanged','skip','conflict')),
+                email VARCHAR(255) NOT NULL,
+                first_name VARCHAR(255) NOT NULL,
+                last_name VARCHAR(255) NOT NULL,
+                course_code VARCHAR(100) NOT NULL,
+                role VARCHAR(100) NOT NULL,
+                starts_at TIMESTAMP NOT NULL,
+                ends_at TIMESTAMP NOT NULL,
+                status VARCHAR(50) NOT NULL,
+                source_updated_at TIMESTAMP NOT NULL,
+                notes TEXT,
+                status_row TEXT NOT NULL,
                 reason_code TEXT,
                 changes JSONB,
                 UNIQUE (import_id, row_number)
             );
 
             CREATE INDEX IF NOT EXISTS idx_preview_import_status_row
-                ON import_preview_rows(import_id, status, row_number);
+                ON import_preview_rows(import_id, status_row, row_number);
             CREATE INDEX IF NOT EXISTS idx_preview_import_row
                 ON import_preview_rows(import_id, row_number);
+
+            ALTER TABLE import_preview_rows
+            ADD COLUMN IF NOT EXISTS apply_status VARCHAR(50),
+            ADD COLUMN IF NOT EXISTS apply_reason VARCHAR(100),
+            ADD COLUMN IF NOT EXISTS applied_at TIMESTAMP WITH TIME ZONE;
+
+            ALTER TABLE import_jobs
+            ADD COLUMN IF NOT EXISTS applied_at TIMESTAMP WITH TIME ZONE;
+
+            ALTER TABLE enrolments
+            ADD CONSTRAINT unique_enrolled UNIQUE (email);
         ";
 
         $this->pdo->exec($sql);

@@ -170,6 +170,56 @@ if (
     exit;
 }
 
+if (
+    preg_match('#^/imports/(\d+)/apply$#', $uri, $matches)
+    && $_SERVER['REQUEST_METHOD'] === 'POST'
+) {
+    try {
+        $importId = (int) $matches[1];
+
+        if ($importId <= 0) {
+            http_response_code(400);
+
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Invalid import ID.'
+            ]);
+
+            exit;
+        }
+
+        $previewService = new ImportPreviewService($pdo->getConnection());
+
+        $result = $previewService->applyImport($importId);
+
+        http_response_code(200);
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'Import successfully applied.',
+            'data' => $result
+        ]);
+
+    } catch (RuntimeException $e) {
+        http_response_code(400);
+
+        echo json_encode([
+            'status' => 'error',
+            'message' => $e->getMessage()
+        ]);
+
+    } catch (Throwable $e) {
+        http_response_code(500);
+
+        echo json_encode([
+            'status' => 'error',
+            'message' => $e->getMessage()
+        ]);
+    }
+
+    exit;
+}
+
 http_response_code(404);
 
 echo json_encode([
